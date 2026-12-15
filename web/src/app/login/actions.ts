@@ -11,7 +11,8 @@ export async function signIn(_: unknown, form: FormData): Promise<string | undef
     ? await supabase.auth.signUp({ email, password })
     : await supabase.auth.signInWithPassword({ email, password });
   if (error) return error.message;
-  redirect(String(form.get('next') || '/'));
+  const next = String(form.get('next') || '/');
+  redirect(next.startsWith('/') && !next.startsWith('//') ? next : '/');   // same-site paths only
 }
 
 export async function signOut() {

@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { notFound, redirect } from 'next/navigation';
 import { currentUser, supabaseServer } from '@/lib/supabase/server';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +10,7 @@ import { ConfirmButton } from './confirm-button';
 
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ paid?: string }> }) {
+  await connection();   // per-request data
   const { id } = await params;
   const { paid } = await searchParams;
   const user = await currentUser();

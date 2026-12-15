@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { stripe } from '@/lib/stripe';
@@ -10,6 +11,7 @@ import { ReplayButton } from './replay-button';
 
 
 export default async function AdminPage() {
+  await connection();   // per-request data
   if (!(await requireAdmin())) notFound();
   const sql = db();
   const accounts = await sql<{ account: string; total: number }[]>`select account, sum(amount_cents)::int as total from ledger_entries group by account order by account`;

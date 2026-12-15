@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { Geist, Geist_Mono } from 'next/font/google';
-import { Toaster } from '@/components/ui/sonner';
+import { ClientToaster } from '@/components/client-toaster';
 import { SiteHeader } from '@/components/site-header';
 import './globals.css';
 
@@ -12,12 +12,12 @@ export const metadata: Metadata = { title: 'Makers Market', description: 'Multi-
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`${sans.variable} ${mono.variable} min-h-screen bg-muted/30 antialiased`}>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+      <body className="min-h-screen bg-muted/30 antialiased">
         {/* Every page reads the session cookie: render-time data, streamed inside Suspense (Cache Components). */}
         <Suspense fallback={<div className="h-14 border-b bg-background" />}><SiteHeader /></Suspense>
         <main className="mx-auto max-w-6xl px-4 py-8"><Suspense fallback={<p className="text-sm text-muted-foreground">Loading...</p>}>{children}</Suspense></main>
-        <Toaster />
+        <ClientToaster />
       </body>
     </html>
   );

@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/db';
@@ -12,6 +13,7 @@ import { AddProductForm, CreateShopForm, RefundButton, ShipButton } from './form
 
 
 export default async function SellerPage({ searchParams }: { searchParams: Promise<{ onboarded?: string }> }) {
+  await connection();   // per-request data
   const user = await currentUser();
   if (!user) redirect('/login?next=/seller');
   const sql = db();

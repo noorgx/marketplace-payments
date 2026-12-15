@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -6,6 +7,7 @@ import { AddToBasket } from './cart/add-to-basket';
 
 
 export default async function ShopPage() {
+  await connection();   // per-request data
   const supabase = await supabaseServer();
   const { data: products } = await supabase.from('products')
     .select('id, title, description, price_cents, shipping_cents, stock, image_url, sellers!inner(display_name, status)')

@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { currentUser, supabaseServer } from '@/lib/supabase/server';
@@ -7,6 +8,7 @@ import { gbp, when } from '@/lib/format';
 import { StatusBadge } from './status-badge';
 
 export default async function OrdersPage() {
+  await connection();   // per-request data
   const user = await currentUser();
   if (!user) redirect('/login?next=/orders');
   const { data: orders } = await (await supabaseServer()).from('orders').select('id, status, total_cents, created_at, seller_orders(id)')

@@ -1,10 +1,12 @@
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { currentUser } from '@/lib/supabase/server';
 import { db } from '@/lib/db';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { signOut } from '@/app/login/actions';
 
 export async function SiteHeader() {
+  await connection();   // per-request: session cookie and a database read
   const user = await currentUser();
   const [roles] = user
     ? await db()<{ seller: boolean; admin: boolean }[]>`select exists (select 1 from sellers where user_id = ${user.id}) as seller,
@@ -23,7 +25,7 @@ export async function SiteHeader() {
         <div className="ml-auto flex items-center gap-3 text-sm">
           <Link href="/cart" className="text-muted-foreground hover:text-foreground">Basket</Link>
           {user ? (
-            <form action={signOut}><span className="mr-3 text-muted-foreground">{user.email}</span><Button variant="outline" size="sm">Sign out</Button></form>
+            <form action={signOut}><span className="mr-3 text-muted-foreground">{user.email}</span><Button type="submit" variant="outline" size="sm">Sign out</Button></form>
           ) : (
             <Link className={buttonVariants({ size: 'sm' })} href="/login">Sign in</Link>
           )}

@@ -20,7 +20,7 @@ export function CreateShopForm() {
       <Label htmlFor="name">Shop name</Label>
       <Input id="name" name="name" required minLength={2} maxLength={60} placeholder="Clay Studio" />
       <Notice state={state} />
-      <Button disabled={pending} className="self-start">Create shop</Button>
+      <Button type="submit" disabled={pending} className="self-start">Create shop</Button>
     </form>
   );
 }
@@ -34,7 +34,7 @@ export function AddProductForm() {
       <div className="grid gap-1"><Label htmlFor="price">Price (GBP)</Label><Input id="price" name="price" type="number" step="0.01" min="0.5" required /></div>
       <div className="grid gap-1"><Label htmlFor="shipping">Shipping (GBP)</Label><Input id="shipping" name="shipping" type="number" step="0.01" min="0" defaultValue="0" /></div>
       <div className="grid gap-1"><Label htmlFor="stock">Stock</Label><Input id="stock" name="stock" type="number" min="0" required defaultValue="10" /></div>
-      <div className="flex items-end sm:col-span-3"><Button disabled={pending}>Add product</Button></div>
+      <div className="flex items-end sm:col-span-3"><Button type="submit" disabled={pending}>Add product</Button></div>
       <div className="sm:col-span-6"><Notice state={state} /></div>
     </form>
   );
