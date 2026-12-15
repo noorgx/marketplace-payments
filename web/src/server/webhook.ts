@@ -1,6 +1,13 @@
 import { env } from '@/lib/env';
 import { stripe } from '@/lib/stripe';
+import { after } from 'next/server';
 import { receive } from './events';
+import { drainOnce } from './worker';
+
+/** Work the queue as soon as the response is sent; the cron route and the worker catch anything left. */
+function drainSoon() {
+  try { after(() => drainOnce().then(() => undefined, (e) => console.error('[webhook] drain failed', e))); } catch { /* outside a request (tests): the worker drains */ }
+}
 
 export type WebhookResult = { status: number; body: string };
 
@@ -14,6 +21,7 @@ export async function snapshotWebhook(raw: string, signature: string | null): Pr
     return { status: 400, body: 'bad signature' };
   }
   const queued = await receive({ id: event.id, type: event.type, account: event.account }, event);
+  if (queued) drainSoon();
   return { status: 200, body: queued ? 'queued' : 'duplicate' };
 }
 
@@ -27,5 +35,6 @@ export async function thinWebhook(raw: string, signature: string | null): Promis
     return { status: 400, body: 'bad signature' };
   }
   const queued = await receive({ id: note.id, type: note.type }, JSON.parse(raw));
+  if (queued) drainSoon();
   return { status: 200, body: queued ? 'queued' : 'duplicate' };
 }

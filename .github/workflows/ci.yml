@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pgTAP, unit, contract, integration, e2e, load
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            sim/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: sim
+      - name: Lint and types
+        run: npx eslint src && npx tsc --noEmit
+      - name: Supabase (local stack)
+        run: npx supabase start -x studio,logflare,vector,imgproxy,supavisor,edge-runtime
+        working-directory: .
+      - name: pgTAP (constraints, ledger, RLS)
+        run: web/node_modules/.bin/supabase test db
+        working-directory: .
+      - name: Vitest (money, refunds, Stripe contract, 15 integration flows)
+        run: npx vitest run
+      - name: App env
+        run: bash scripts/dev-env.sh && echo "CRON_SECRET=ci-local-only" >> web/.env.local
+        working-directory: .
+      - name: Fresh database for the journeys
+        run: web/node_modules/.bin/supabase db reset
+        working-directory: .
+      - name: Build
+        run: npx next build
+      - name: Start simulator, app and worker
+        run: |
+          (cd ../sim && WEBHOOK_URL=http://127.0.0.1:3000/api/stripe/webhook STRIPE_WEBHOOK_SECRET=whsec_local_only node server.mjs > /tmp/sim.log 2>&1 &)
+          (npx next start -p 3000 > /tmp/web.log 2>&1 &)
+          (npx tsx --env-file=.env.local src/server/worker.ts > /tmp/worker.log 2>&1 &)
+          curl -s --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:3000/
+          curl -s --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:12111/health
+      - name: Seed demo data
+        run: npx tsx --env-file=.env.local scripts/seed-demo.ts
+      - run: npx playwright install --with-deps chromium
+      - name: Playwright journeys
+        run: npx playwright test
+      - name: k6, webhook inbox (100 events/s for 20 s, 10% duplicates)
+        run: docker run --rm -i --network host -e TARGET=http://127.0.0.1:3000 -e RATE=100 -e DURATION=20s grafana/k6:1.4.2 run - < ../loadtest/webhooks.js
+      - name: Money load run and reconciliation (120 orders, 20 at a time)
+        run: npx tsx --env-file=.env.local scripts/load-money.ts 120 20
+      - if: failure()
+        run: tail -n 80 /tmp/web.log /tmp/worker.log /tmp/sim.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: playwright-report, path: web/playwright-report, retention-days: 7 }
+
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: deploy/terraform } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
