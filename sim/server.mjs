@@ -57,7 +57,9 @@ async function idempotent(req, reply, run) {
     return reply.code(seen.status).header('idempotent-replayed', 'true').send(seen.body);
   }
   const body = await run();
-  db.idem.set(key, { fp, status: reply.statusCode, body });
+  // Only finished answers are kept. A request that failed validation or never started (dropped connection) can be
+  // sent again with the same key, as on Stripe.
+  if (body !== reply && reply.statusCode < 300) db.idem.set(key, { fp, status: reply.statusCode, body });
   return body;
 }
 
@@ -278,7 +280,7 @@ function transferView(t) {
 }
 
 app.post('/v1/transfers', async (req, reply) => idempotent(req, reply, async () => {
-  if (db.faults.transferErrors > 0) { db.faults.transferErrors--; return err(reply, 500, 'api_error', 'Injected fault: try again.'); }
+  if (db.faults.transferErrors > 0) { db.faults.transferErrors--; req.raw.socket.destroy(); return reply; }   // connection lost before Stripe acted
   const b = req.body ?? {};
   const amount = Number(b.amount);
   const dest = db.accounts.get(b.destination);
