@@ -4,6 +4,17 @@
 import crypto from 'node:crypto';
 import Fastify from 'fastify';
 import qs from 'qs';
+import templates from './stripe-templates.json' with { type: 'json' };
+
+// Every object goes out over a template of its required fields, generated from Stripe's OpenAPI spec.
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+function merge(base, over) {
+  if (!isObj(base) || !isObj(over)) return over === undefined ? base : over;
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over)) out[k] = merge(base[k], v);
+  return out;
+}
+const shape = (name, obj) => merge(structuredClone(templates[name]), obj);
 
 const PORT = Number(process.env.PORT ?? 12111);
 const PUBLIC_URL = process.env.PUBLIC_URL ?? `http://localhost:${PORT}`;
@@ -91,13 +102,13 @@ function emitThin(type, related) {
 
 // ---------- v2 accounts (sellers) ----------
 function accountView(a) {
-  return {
+  return shape('v2.core.account', {
     id: a.id, object: 'v2.core.account', created: a.created, livemode: false, contact_email: a.contact_email,
     display_name: a.display_name, dashboard: a.dashboard, applied_configurations: ['recipient'],
     defaults: a.defaults, identity: a.identity,
-    configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true, status: a.transfers } } } } },
-    requirements: { entries: a.transfers === 'active' ? [] : [{ description: 'Provide identity and bank details', awaiting_action_from: 'user' }] },
-  };
+    configuration: { recipient: { applied: true, capabilities: { stripe_balance: { stripe_transfers: { requested: true, status: a.transfers, status_details: [] } } } } },
+    requirements: { entries: [] },   // onboarding state is read from the capability status
+  });
 }
 
 app.post('/v2/core/accounts', async (req, reply) => idempotent(req, reply, async () => {
@@ -107,7 +118,8 @@ app.post('/v2/core/accounts', async (req, reply) => idempotent(req, reply, async
   }
   if (b.configuration?.recipient && !b.contact_email) return err(reply, 400, 'invalid_request_error', 'contact_email is required for the recipient configuration.');
   const a = { id: id('acct'), created: new Date().toISOString(), contact_email: b.contact_email, display_name: b.display_name,
-    dashboard: b.dashboard ?? 'none', defaults: b.defaults ?? {}, identity: b.identity ?? {}, transfers: 'restricted',
+    dashboard: b.dashboard ?? 'none',
+    defaults: { ...b.defaults, responsibilities: { ...b.defaults?.responsibilities, requirements_collector: b.dashboard === 'express' ? 'stripe' : 'application' } }, identity: b.identity ?? {}, transfers: 'restricted',
     balance: { available: 0, pending: 0 } };
   db.accounts.set(a.id, a);
   return accountView(a);
@@ -123,11 +135,11 @@ app.post('/v2/core/account_links', async (req, reply) => {
   const a = db.accounts.get(b.account);
   if (!a) return err(reply, 404, 'invalid_request_error', 'No such account');
   const o = b.use_case?.account_onboarding;
-  if (b.use_case?.type !== 'account_onboarding' || !o?.return_url || !o?.refresh_url) return err(reply, 400, 'invalid_request_error', 'use_case.account_onboarding.return_url and refresh_url are required');
+  if (b.use_case?.type !== 'account_onboarding' || !o?.refresh_url) return err(reply, 400, 'invalid_request_error', 'use_case.account_onboarding.refresh_url is required');
   const token = crypto.randomBytes(16).toString('hex');
-  a.link = { token, return_url: o.return_url, used: false };
-  return { object: 'v2.core.account_link', account: a.id, created: new Date().toISOString(), expires_at: new Date(Date.now() + 300_000).toISOString(),
-    url: `${PUBLIC_URL}/onboard/${a.id}?t=${token}`, use_case: { type: 'account_onboarding', account_onboarding: { ...o, configurations: ['recipient'] } }, livemode: false };
+  a.link = { token, return_url: o.return_url ?? o.refresh_url, used: false };
+  return shape('v2.core.account_link', { object: 'v2.core.account_link', account: a.id, created: new Date().toISOString(), expires_at: new Date(Date.now() + 300_000).toISOString(),
+    url: `${PUBLIC_URL}/onboard/${a.id}?t=${token}`, use_case: { type: 'account_onboarding', account_onboarding: { ...o, configurations: ['recipient'] } }, livemode: false });
 });
 
 const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
@@ -163,18 +175,18 @@ function computeLines(b) {
     const qty = Number(l.quantity ?? 1);
     const subtotal = unit * qty;
     const amount_tax = tax ? Math.round((subtotal * VAT_BPS) / 10000) : 0;
-    return { id: `li_${i}_${crypto.randomBytes(6).toString('hex')}`, object: 'item', description: l.price_data?.product_data?.name,
+    return shape('item', { id: `li_${i}_${crypto.randomBytes(6).toString('hex')}`, object: 'item', description: l.price_data?.product_data?.name,
       amount_subtotal: subtotal, amount_tax, amount_total: subtotal + amount_tax, amount_discount: 0, currency: l.price_data?.currency, quantity: qty,
-      price: { id: id('price'), object: 'price', currency: l.price_data?.currency, unit_amount: unit, metadata: l.price_data?.product_data?.metadata ?? {} } };
+      price: shape('price', { id: id('price'), object: 'price', currency: l.price_data?.currency, unit_amount: unit, type: 'one_time', active: true, metadata: l.price_data?.product_data?.metadata ?? {} }) });
   });
 }
 
 function sessionView(s) {
-  return { id: s.id, object: 'checkout.session', mode: 'payment', status: s.status, payment_status: s.payment_status, url: s.status === 'open' ? `${PUBLIC_URL}/pay/${s.id}` : null,
+  return shape('checkout.session', { id: s.id, object: 'checkout.session', mode: 'payment', status: s.status, payment_status: s.payment_status, url: s.status === 'open' ? `${PUBLIC_URL}/pay/${s.id}` : null,
     amount_subtotal: s.amount_subtotal, amount_total: s.amount_total, total_details: { amount_tax: s.amount_tax, amount_discount: 0, amount_shipping: 0 },
     currency: s.currency, client_reference_id: s.client_reference_id ?? null, metadata: s.metadata ?? {}, customer_email: s.customer_email ?? null,
     payment_intent: s.payment_intent ?? null, success_url: s.success_url, cancel_url: s.cancel_url ?? null, created: s.created, expires_at: s.expires_at,
-    automatic_tax: { enabled: s.tax, liability: s.tax ? { type: 'self' } : null, status: s.tax ? 'complete' : null }, livemode: false };
+    automatic_tax: { enabled: s.tax, liability: s.tax ? { type: 'self' } : null, status: s.tax ? 'complete' : null }, livemode: false });
 }
 
 app.post('/v1/checkout/sessions', async (req, reply) => idempotent(req, reply, async () => {
@@ -239,8 +251,8 @@ function pay(s, card) {
   s.payment_status = 'paid';
   s.payment_intent = pi.id;
   emit('checkout.session.completed', sessionView(s));
-  emit('payment_intent.succeeded', pi);
-  emit('charge.succeeded', ch);
+  emit('payment_intent.succeeded', piView(pi));
+  emit('charge.succeeded', chView(ch));
   if (card === '4000000000000259') setTimeout(() => openDispute(ch), 1500);
   return { pi, ch };
 }
@@ -253,14 +265,16 @@ app.post('/pay/:id', async (req, reply) => {
   return reply.redirect(s.success_url.replace('{CHECKOUT_SESSION_ID}', s.id), 303);
 });
 
-app.get('/v1/payment_intents/:id', async (req, reply) => db.intents.get(req.params.id) ?? err(reply, 404, 'invalid_request_error', 'No such payment_intent'));
-app.get('/v1/charges/:id', async (req, reply) => db.charges.get(req.params.id) ?? err(reply, 404, 'invalid_request_error', 'No such charge'));
+const piView = (pi) => shape('payment_intent', pi);
+const chView = (ch) => { const { transferred, ...rest } = ch; return shape('charge', rest); };   // transferred is simulator bookkeeping
+app.get('/v1/payment_intents/:id', async (req, reply) => { const pi = db.intents.get(req.params.id); return pi ? piView(pi) : err(reply, 404, 'invalid_request_error', 'No such payment_intent'); });
+app.get('/v1/charges/:id', async (req, reply) => { const ch = db.charges.get(req.params.id); return ch ? chView(ch) : err(reply, 404, 'invalid_request_error', 'No such charge'); });
 
 // ---------- transfers ----------
 function transferView(t) {
-  return { id: t.id, object: 'transfer', amount: t.amount, amount_reversed: t.amount_reversed, currency: t.currency, destination: t.destination,
+  return shape('transfer', { id: t.id, object: 'transfer', amount: t.amount, amount_reversed: t.amount_reversed, currency: t.currency, destination: t.destination,
     source_transaction: t.source_transaction, transfer_group: t.transfer_group, reversed: t.amount_reversed === t.amount, created: t.created,
-    metadata: t.metadata ?? {}, reversals: { object: 'list', data: t.reversals, has_more: false, url: `/v1/transfers/${t.id}/reversals` }, livemode: false };
+    metadata: t.metadata ?? {}, reversals: { object: 'list', data: t.reversals, has_more: false, url: `/v1/transfers/${t.id}/reversals` }, livemode: false });
 }
 
 app.post('/v1/transfers', async (req, reply) => idempotent(req, reply, async () => {
@@ -303,7 +317,7 @@ app.post('/v1/transfers/:id/reversals', async (req, reply) => idempotent(req, re
   if (amount < 1 || t.amount_reversed + amount > t.amount) return err(reply, 400, 'invalid_request_error', 'Reversal exceeds the transfer amount.', { param: 'amount' });
   const dest = db.accounts.get(t.destination);
   if (dest.balance.available < amount) return err(reply, 400, 'invalid_request_error', 'The connected account has insufficient funds to cover the reversal.', { code: 'balance_insufficient' });
-  const r = { id: id('trr'), object: 'transfer_reversal', amount, currency: t.currency, transfer: t.id, created: now(), metadata: req.body?.metadata ?? {} };
+  const r = shape('transfer_reversal', { id: id('trr'), object: 'transfer_reversal', amount, currency: t.currency, transfer: t.id, created: now(), metadata: req.body?.metadata ?? {} });
   t.amount_reversed += amount;
   t.reversals.push(r);
   dest.balance.available -= amount;
@@ -322,22 +336,22 @@ app.post('/v1/refunds', async (req, reply) => idempotent(req, reply, async () =>
   const amount = b.amount ? Number(b.amount) : ch.amount - ch.amount_refunded;
   if (amount < 1 || ch.amount_refunded + amount > ch.amount) return err(reply, 400, 'invalid_request_error', `Refund amount (${amount}) is greater than unrefunded amount on charge.`, { code: 'charge_already_refunded' });
   if (db.platform.available < amount) return err(reply, 400, 'invalid_request_error', 'Insufficient available funds in your Stripe balance.', { code: 'balance_insufficient' });
-  const re = { id: id('re'), object: 'refund', amount, currency: ch.currency, charge: ch.id, payment_intent: ch.payment_intent, status: 'succeeded',
-    reason: b.reason ?? null, created: now(), metadata: b.metadata ?? {} };
+  const re = shape('refund', { id: id('re'), object: 'refund', amount, currency: ch.currency, charge: ch.id, payment_intent: ch.payment_intent, status: 'succeeded',
+    reason: b.reason ?? null, created: now(), metadata: b.metadata ?? {} });
   ch.amount_refunded += amount;
   ch.refunded = ch.amount_refunded === ch.amount;
   db.platform.available -= amount;
   db.refunds.set(re.id, re);
   db.stats.refunds++;
   emit('refund.created', re);
-  emit('charge.refunded', ch);
+  emit('charge.refunded', chView(ch));
   return re;
 }));
 
 // ---------- disputes ----------
 function disputeView(d) {
-  return { id: d.id, object: 'dispute', amount: d.amount, currency: d.currency, charge: d.charge, payment_intent: d.payment_intent, reason: d.reason,
-    status: d.status, created: d.created, is_charge_refundable: false, livemode: false, metadata: {} };
+  return shape('dispute', { id: d.id, object: 'dispute', amount: d.amount, currency: d.currency, charge: d.charge, payment_intent: d.payment_intent, reason: d.reason,
+    status: d.status, created: d.created, is_charge_refundable: false, livemode: false, metadata: {} });
 }
 
 function openDispute(ch) {
@@ -359,7 +373,7 @@ app.get('/v1/disputes/:id', async (req, reply) => {
 app.get('/v1/balance', async (req) => {
   const acct = req.headers['stripe-account'];
   const b = acct ? db.accounts.get(acct)?.balance ?? { available: 0, pending: 0 } : db.platform;
-  return { object: 'balance', available: [{ amount: b.available, currency: 'gbp' }], pending: [{ amount: b.pending, currency: 'gbp' }], livemode: false };
+  return shape('balance', { object: 'balance', available: [{ amount: b.available, currency: 'gbp', source_types: { card: b.available } }], pending: [{ amount: b.pending, currency: 'gbp', source_types: { card: b.pending } }], livemode: false });
 });
 
 // ---------- simulator control (tests only) ----------
