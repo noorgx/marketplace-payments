@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { Geist, Geist_Mono } from 'next/font/google';
-import { ClientToaster } from '@/components/client-toaster';
+import { Toaster } from '@/components/ui/sonner';
 import { SiteHeader } from '@/components/site-header';
 import './globals.css';
 
@@ -17,7 +17,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {/* Every page reads the session cookie: render-time data, streamed inside Suspense (Cache Components). */}
         <Suspense fallback={<div className="h-14 border-b bg-background" />}><SiteHeader /></Suspense>
         <main className="mx-auto max-w-6xl px-4 py-8"><Suspense fallback={<p className="text-sm text-muted-foreground">Loading...</p>}>{children}</Suspense></main>
-        <ClientToaster />
+        <Toaster />
       </body>
     </html>
   );
