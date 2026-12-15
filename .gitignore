@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env
+.env.local
+*.log
+/web/test-results/
+/web/playwright-report/
+/deploy/terraform/.terraform/
+*.tfstate*
+supabase/.temp/
+supabase/.branches/
