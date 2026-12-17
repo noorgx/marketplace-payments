@@ -68,11 +68,28 @@ validates every request and response against it. Object shapes come from templat
 Local stack, production build, after the load run and a disputed payment.
 
 <!-- gallery:screenshots:start -->
+12 screenshots from local runs (showcase, not client data).
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/01-shop.png"><img src="docs/screenshots/01-shop.png" alt="Shop: products from active makers only"></a><br><sub>Shop: products from active makers only</sub></td><td width="50%" valign="top"><a href="docs/screenshots/02-basket.png"><img src="docs/screenshots/02-basket.png" alt="Basket: two makers, one payment"></a><br><sub>Basket: two makers, one payment</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/03-stripe-checkout.png"><img src="docs/screenshots/03-stripe-checkout.png" alt="Stripe Checkout (simulator): VAT added by Stripe Tax, test cards"></a><br><sub>Stripe Checkout (simulator): VAT added by Stripe Tax, test cards</sub></td><td width="50%" valign="top"><a href="docs/screenshots/04-order-paid.png"><img src="docs/screenshots/04-order-paid.png" alt="Order after payment"></a><br><sub>Order after payment</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/04-order.png"><img src="docs/screenshots/04-order.png" alt="Order: one block per maker, payout state, confirm delivery"></a><br><sub>Order: one block per maker, payout state, confirm delivery</sub></td><td width="50%" valign="top"><a href="docs/screenshots/05-seller-dashboard.png"><img src="docs/screenshots/05-seller-dashboard.png" alt="Seller dashboard: held, paid out, refunded; fee and payout per order"></a><br><sub>Seller dashboard: held, paid out, refunded; fee and payout per order</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/06-ship-dialog.png"><img src="docs/screenshots/06-ship-dialog.png" alt="Ship: tracking number starts the 14-day release clock"></a><br><sub>Ship: tracking number starts the 14-day release clock</sub></td><td width="50%" valign="top"><a href="docs/screenshots/07-refund-dialog.png"><img src="docs/screenshots/07-refund-dialog.png" alt="Refund: maker's share reversed first if already paid"></a><br><sub>Refund: maker's share reversed first if already paid</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/08-new-seller.png"><img src="docs/screenshots/08-new-seller.png" alt="New shop: hidden until Stripe can pay the maker"></a><br><sub>New shop: hidden until Stripe can pay the maker</sub></td><td width="50%" valign="top"><a href="docs/screenshots/09-stripe-onboarding.png"><img src="docs/screenshots/09-stripe-onboarding.png" alt="Stripe-hosted onboarding (simulator)"></a><br><sub>Stripe-hosted onboarding (simulator)</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/10-login.png"><img src="docs/screenshots/10-login.png" alt="Login"></a><br><sub>Login</sub></td><td width="50%" valign="top"><a href="docs/screenshots/11-admin.png"><img src="docs/screenshots/11-admin.png" alt="Admin: ledger by account, check = 0, disputes, dead letters with replay"></a><br><sub>Admin: ledger by account, check = 0, disputes, dead letters with replay</sub></td></tr>
+</table>
 <!-- gallery:screenshots:end -->
 
 ## Architecture
 
 <!-- gallery:architecture:start -->
+Nine draw.io diagrams; source in `docs/diagrams/architecture.drawio`. Click for full size.
+
+<table>
+<tr><td width="33%" valign="top"><a href="docs/diagrams/1-context.png"><img src="docs/diagrams/1-context.png" alt="1. System context"></a><br><sub>1. System context</sub></td><td width="33%" valign="top"><a href="docs/diagrams/2-containers.png"><img src="docs/diagrams/2-containers.png" alt="2. Containers"></a><br><sub>2. Containers</sub></td><td width="33%" valign="top"><a href="docs/diagrams/3-deployment.png"><img src="docs/diagrams/3-deployment.png" alt="3. Deployment"></a><br><sub>3. Deployment</sub></td></tr>
+<tr><td width="33%" valign="top"><a href="docs/diagrams/4-data-flow.png"><img src="docs/diagrams/4-data-flow.png" alt="4. Data flow"></a><br><sub>4. Data flow</sub></td><td width="33%" valign="top"><a href="docs/diagrams/5-sequence.png"><img src="docs/diagrams/5-sequence.png" alt="5. Sequence"></a><br><sub>5. Sequence</sub></td><td width="33%" valign="top"><a href="docs/diagrams/6-use-cases.png"><img src="docs/diagrams/6-use-cases.png" alt="6. Use cases"></a><br><sub>6. Use cases</sub></td></tr>
+<tr><td width="33%" valign="top"><a href="docs/diagrams/7-modules.png"><img src="docs/diagrams/7-modules.png" alt="7. Modules"></a><br><sub>7. Modules</sub></td><td width="33%" valign="top"><a href="docs/diagrams/8-data-model.png"><img src="docs/diagrams/8-data-model.png" alt="8. ERD"></a><br><sub>8. ERD</sub></td><td width="33%" valign="top"><a href="docs/diagrams/9-state-machines.png"><img src="docs/diagrams/9-state-machines.png" alt="9. State machines"></a><br><sub>9. State machines</sub></td></tr>
+</table>
 <!-- gallery:architecture:end -->
 
 ## Run it
@@ -120,6 +137,11 @@ Cost (estimate):
 ## Decisions
 
 <!-- gallery:decisions:start -->
+- [1. Separate charges and transfers, held until delivery](docs/adr/0001-separate-charges-and-transfers.md)
+- [2. Sellers on Accounts v2 with the recipient configuration and the Express dashboard](docs/adr/0002-accounts-v2-recipient.md)
+- [3. Refunds: claim the row, then call Stripe, then finish](docs/adr/0003-refunds-claim-then-call.md)
+- [4. Disputes: hold unpaid payouts, claw back paid ones](docs/adr/0004-disputes-hold-or-claw-back.md)
+- [5. Webhook inbox on Postgres with pgmq; worker runs after each webhook and on a cron](docs/adr/0005-inbox-on-pgmq.md)
 <!-- gallery:decisions:end -->
 
 ## Limits
