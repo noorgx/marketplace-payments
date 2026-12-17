@@ -1,10 +1,12 @@
 # Multi-Vendor Marketplace Payments on Stripe Connect
 
-Showcase project (not client work). A handmade-goods marketplace: one checkout for several makers, VAT collected by
-the marketplace, each maker paid only after delivery, refunds and disputes that never pay or take money twice, and
-a ledger that always sums to zero.
+Showcase project (not client work). A handmade-goods marketplace: one checkout for several makers, VAT collected by the marketplace, each maker paid only after delivery, refunds and disputes that never pay or take money twice, and a ledger that always sums to zero.
 
-Next.js 16 · Supabase (Postgres 17, Auth, RLS, pgmq queues) · Stripe Connect (Accounts v2) · Stripe Checkout · Stripe Tax · shadcn/ui · Vitest · pgTAP · Playwright · k6 · Terraform
+- **Checkout:** one payment across several makers, Stripe Checkout with Stripe Tax.
+- **Payouts:** each maker paid only after delivery (14-day auto-release).
+- **Refunds and disputes:** never pay or take money twice.
+- **Ledger:** every posting sums to zero.
+- **Stack:** Next.js 16, Supabase (Postgres 17, Auth, RLS, pgmq queues), Stripe Connect (Accounts v2), Stripe Checkout, Stripe Tax, shadcn/ui, Vitest, pgTAP, Playwright, k6, Terraform.
 
 ![Seller dashboard](docs/screenshots/05-seller-dashboard.png)
 
@@ -27,22 +29,12 @@ days, a dropped connection on a transfer (one transfer), refund before and after
 over-refunds refused, dispute won (hold released), dispute after payout and lost (transfer clawed back, loss
 booked), bad and stale webhook signatures, poison event to the dead letter queue after 5 reads.
 
+## What testing found
+
 Found and fixed on the way: a refund flow that could reverse a maker's share twice after a failed call (ADR 3), an
 onboarding request field Stripe's spec does not have (ADR 2), recursive RLS policies between orders and seller
 orders, form buttons that never submitted (Base UI buttons default to `type="button"`), and a third-party npm
 package named `cn` that the UI generator had installed in place of the usual helper (removed).
-
-## Screenshots
-
-Local stack, production build, after the load run and a disputed payment.
-
-| | |
-|---|---|
-| ![Shop](docs/screenshots/01-shop.png) **Shop:** products from active makers only | ![Basket](docs/screenshots/02-basket.png) **Basket:** two makers, one payment |
-| ![Checkout](docs/screenshots/03-stripe-checkout.png) **Stripe Checkout (simulator):** VAT added by Stripe Tax, test cards | ![Order](docs/screenshots/04-order.png) **Order:** one block per maker, payout state, confirm delivery |
-| ![Seller](docs/screenshots/05-seller-dashboard.png) **Seller dashboard:** held, paid out, refunded; fee and payout per order | ![Ship](docs/screenshots/06-ship-dialog.png) **Ship:** tracking number starts the 14-day release clock |
-| ![Refund](docs/screenshots/07-refund-dialog.png) **Refund:** maker's share reversed first if already paid | ![New seller](docs/screenshots/08-new-seller.png) **New shop:** hidden until Stripe can pay the maker |
-| ![Onboarding](docs/screenshots/09-stripe-onboarding.png) **Stripe-hosted onboarding (simulator)** | ![Admin](docs/screenshots/11-admin.png) **Admin:** ledger by account, check = 0, disputes, dead letters with replay |
 
 ## How it works
 
@@ -62,6 +54,26 @@ worker (after() on each webhook, Vercel Cron every minute; local: tsx worker)
 Ledger accounts: buyer_payments, platform_fees, tax_payable, seller_payable, seller_transfers, refunds,
 dispute_losses. Every posting is written by `post_ledger()`, which refuses one that does not sum to zero; a replayed
 posting writes nothing.
+
+## Stripe simulator and contract
+
+`sim/` is a stateful stand-in for the slice of Stripe this app uses (stripe-mock is stateless and cannot run a
+flow): v2 accounts and onboarding links, Checkout with GB VAT, transfers, reversals, refunds, disputes, balances,
+idempotency keys and signed events with retries, duplicates and reordering. `contracts/stripe/` holds the matching
+operations from Stripe's official OpenAPI spec (MIT); the contract test runs a full flow through stripe-node and
+validates every request and response against it. Object shapes come from templates generated from the spec.
+
+## Screenshots
+
+Local stack, production build, after the load run and a disputed payment.
+
+<!-- gallery:screenshots:start -->
+<!-- gallery:screenshots:end -->
+
+## Architecture
+
+<!-- gallery:architecture:start -->
+<!-- gallery:architecture:end -->
 
 ## Run it
 
@@ -84,23 +96,11 @@ docker run --rm -i -e TARGET=http://host.docker.internal:3000 grafana/k6:1.4.2 r
 Real Stripe (test mode): remove `STRIPE_API_BASE`, set test keys, and forward events with
 `stripe listen --forward-to localhost:3000/api/stripe/webhook` (and `--forward-thin-to .../webhook-v2`).
 
-## Stripe simulator and contract
+## Cloud version
 
-`sim/` is a stateful stand-in for the slice of Stripe this app uses (stripe-mock is stateless and cannot run a
-flow): v2 accounts and onboarding links, Checkout with GB VAT, transfers, reversals, refunds, disputes, balances,
-idempotency keys and signed events with retries, duplicates and reordering. `contracts/stripe/` holds the matching
-operations from Stripe's official OpenAPI spec (MIT); the contract test runs a full flow through stripe-node and
-validates every request and response against it. Object shapes come from templates generated from the spec.
+Terraform for the Supabase project, the Vercel project and env (validates in CI, not applied).
 
-## Limits
-
-- Not deployed: Terraform (Supabase project, Vercel project and env) validates in CI; applying it costs money.
-- The simulator applies a flat 20% GB VAT; real Stripe Tax decides per product code and address.
-- A refund after the maker has withdrawn their balance is refused with a message; covering it from the platform is
-  a manual decision.
-- Integration tests share the local Supabase database and reset it.
-
-## Live accounts (todo, needs the owner)
+Live accounts (todo, needs the owner):
 
 | Needs | Change |
 |---|---|
@@ -108,7 +108,7 @@ validates every request and response against it. Object shapes come from templat
 | Supabase project | `terraform apply` or dashboard; `supabase db push` |
 | Vercel project (Pro for per-minute cron) | `terraform apply`, `CRON_SECRET` |
 
-## Cost (estimate)
+Cost (estimate):
 
 | Item | Monthly |
 |---|---|
@@ -117,8 +117,15 @@ validates every request and response against it. Object shapes come from templat
 | **Infrastructure** | **~$45** |
 | Stripe card, Connect payout and Stripe Tax fees | per transaction, from Stripe's current price list |
 
-## Docs
+## Decisions
 
-- Diagrams: [docs/diagrams/architecture.drawio](docs/diagrams/architecture.drawio), 9 pages, PNGs beside it
-  (context, containers, deployment, money flow, refund sequence with failure paths, use cases, modules, ERD, states).
-- ADRs: [docs/adr](docs/adr) (charge type, Accounts v2, refunds, disputes, inbox on pgmq).
+<!-- gallery:decisions:start -->
+<!-- gallery:decisions:end -->
+
+## Limits
+
+- Not deployed: Terraform (Supabase project, Vercel project and env) validates in CI; applying it costs money.
+- The simulator applies a flat 20% GB VAT; real Stripe Tax decides per product code and address.
+- A refund after the maker has withdrawn their balance is refused with a message; covering it from the platform is
+  a manual decision.
+- Integration tests share the local Supabase database and reset it.
